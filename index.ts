@@ -60,6 +60,9 @@ const clearOldCache = () => {
 const server = Bun.serve({
   port: 3000,
   routes: {
+    "/": {
+      GET: () => Response.json({ status: "ok" }, { status: 200 }),
+    },
     "/tts": {
       POST: async (req) => {
         const text = await req.text();
