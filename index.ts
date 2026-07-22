@@ -58,7 +58,7 @@ const clearOldCache = () => {
 };
 
 const server = Bun.serve({
-  port: 80,
+  port: 3000,
   routes: {
     "/tts": {
       POST: async (req) => {
