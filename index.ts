@@ -1,24 +1,22 @@
 const API_KEY = Bun.env.TTS_API_KEY;
 
-async function mp3Base64ToOggBase64(base64: string) {
-  const input = Buffer.from(base64, "base64");
+const MISTRAL_PCM_INPUT_ARGS = ["-f", "f32le", "-ar", "24000", "-ac", "1"];
 
+async function convert(
+  input: Buffer,
+  inputArgs: string[],
+  outputArgs: string[]
+) {
   const proc = Bun.spawn(
     [
       "ffmpeg",
       "-hide_banner",
       "-loglevel",
       "error",
+      ...inputArgs,
       "-i",
       "pipe:0",
-      "-c:a",
-      "libvorbis",
-      "-q:a",
-      "6",
-      "-map_metadata",
-      "-1",
-      "-f",
-      "ogg",
+      ...outputArgs,
       "pipe:1",
     ],
     {
@@ -42,10 +40,56 @@ async function mp3Base64ToOggBase64(base64: string) {
     throw new Error(stderr);
   }
 
-  return Buffer.from(output).toString("base64");
+  return Buffer.from(output);
 }
 
-const cache = new Map<string, { audio_data: string; timestamp: number }>();
+const toOgg = (pcm: Buffer) =>
+  convert(pcm, MISTRAL_PCM_INPUT_ARGS, [
+    "-c:a",
+    "libvorbis",
+    "-q:a",
+    "6",
+    "-ac",
+    "1",
+    "-map_metadata",
+    "-1",
+    "-f",
+    "ogg",
+  ]);
+
+const toSvcPcm = (pcm: Buffer) =>
+  convert(pcm, MISTRAL_PCM_INPUT_ARGS, [
+    "-f",
+    "s16le",
+    "-ar",
+    "48000",
+    "-ac",
+    "1",
+  ]);
+
+const mp3Base64ToOggBase64 = async (base64: string) => {
+  const ogg = await convert(
+    Buffer.from(base64, "base64"),
+    [],
+    [
+      "-c:a",
+      "libvorbis",
+      "-q:a",
+      "6",
+      "-ac",
+      "1",
+      "-map_metadata",
+      "-1",
+      "-f",
+      "ogg",
+    ]
+  );
+  return ogg.toString("base64");
+};
+
+type CacheEntry = { audio_data: string; pcm_data: string; timestamp: number };
+
+const cache = new Map<string, CacheEntry>();
 
 const clearOldCache = () => {
   const now = Date.now();
@@ -74,7 +118,7 @@ const server = Bun.serve({
         const cached = cache.get(text);
         if (cached) {
           return Response.json(
-            { audio_data: cached.audio_data },
+            { audio_data: cached.audio_data, pcm_data: cached.pcm_data },
             { status: 200 }
           );
         }
@@ -91,7 +135,7 @@ const server = Bun.serve({
               body: JSON.stringify({
                 input: text,
                 model: "voxtral-mini-tts-2603",
-                response_format: "mp3",
+                response_format: "pcm",
                 voice_id: "gb_oliver_angry",
               }),
             }
@@ -111,13 +155,20 @@ const server = Bun.serve({
           }
 
           const data = (await response.json()) as { audio_data: string };
+          const mistralPcm = Buffer.from(data.audio_data, "base64");
 
-          const oggBase64 = await mp3Base64ToOggBase64(data.audio_data);
+          const [ogg, svcPcm] = await Promise.all([
+            toOgg(mistralPcm),
+            toSvcPcm(mistralPcm),
+          ]);
 
-          cache.set(text, { audio_data: oggBase64, timestamp: Date.now() });
+          const audio_data = ogg.toString("base64");
+          const pcm_data = svcPcm.toString("base64");
+
+          cache.set(text, { audio_data, pcm_data, timestamp: Date.now() });
           clearOldCache();
 
-          return Response.json({ audio_data: oggBase64 }, { status: 200 });
+          return Response.json({ audio_data, pcm_data }, { status: 200 });
         } catch (error) {
           return Response.json(
             { error: "Failed to generate audio" },
