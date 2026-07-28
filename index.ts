@@ -1,3 +1,5 @@
+import { getMinecraftSkinBase64 } from "./extract-skin";
+
 const API_KEY = Bun.env.TTS_API_KEY;
 
 const MISTRAL_PCM_INPUT_ARGS = ["-f", "f32le", "-ar", "24000", "-ac", "1"];
@@ -5,7 +7,7 @@ const MISTRAL_PCM_INPUT_ARGS = ["-f", "f32le", "-ar", "24000", "-ac", "1"];
 async function convert(
   input: Buffer,
   inputArgs: string[],
-  outputArgs: string[]
+  outputArgs: string[],
 ) {
   const proc = Bun.spawn(
     [
@@ -23,7 +25,7 @@ async function convert(
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
-    }
+    },
   );
 
   await proc.stdin.write(input);
@@ -82,7 +84,7 @@ const mp3Base64ToOggBase64 = async (base64: string) => {
       "-1",
       "-f",
       "ogg",
-    ]
+    ],
   );
   return ogg.toString("base64");
 };
@@ -119,7 +121,7 @@ const server = Bun.serve({
         if (cached) {
           return Response.json(
             { audio_data: cached.audio_data, pcm_data: cached.pcm_data },
-            { status: 200 }
+            { status: 200 },
           );
         }
 
@@ -138,7 +140,7 @@ const server = Bun.serve({
                 response_format: "pcm",
                 voice_id: "gb_oliver_angry",
               }),
-            }
+            },
           );
 
           if (!response.ok || response.status !== 200) {
@@ -150,7 +152,7 @@ const server = Bun.serve({
                     ? (error as { error: string }).error
                     : "Unknown error",
               },
-              { status: response.status }
+              { status: response.status },
             );
           }
 
@@ -172,7 +174,37 @@ const server = Bun.serve({
         } catch (error) {
           return Response.json(
             { error: "Failed to generate audio" },
-            { status: 500 }
+            { status: 500 },
+          );
+        }
+      },
+    },
+    "/steal-skin": {
+      POST: async (req) => {
+        const username = await req.text();
+
+        if (!username) {
+          return Response.json(
+            { error: "Username is required" },
+            { status: 400 },
+          );
+        }
+
+        try {
+          const data = await getMinecraftSkinBase64(username);
+
+          if (data) {
+            return Response.json(data, { status: 200 });
+          }
+
+          return Response.json(
+            { error: "Failed to extract skin" },
+            { status: 500 },
+          );
+        } catch (error) {
+          return Response.json(
+            { error: "Failed to extract skin" },
+            { status: 500 },
           );
         }
       },
