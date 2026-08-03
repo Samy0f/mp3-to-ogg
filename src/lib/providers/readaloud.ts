@@ -31,11 +31,27 @@ export const Readaloud: TTSProvider = async (text, options = {}) => {
 
   const data = (await response.json()) as { data?: { audioUrl: string } };
 
-  if (!data || !data.data || data.data.audioUrl) {
+  if (!data || !data.data || !data.data.audioUrl) {
+    console.error("No Result found", data);
     throw new Error("No Resualt found");
   }
 
-  const buffer = Buffer.from(data.data.audioUrl, "base64");
+  const audioUrl = data.data.audioUrl;
+
+  let buffer: Buffer;
+
+  if (audioUrl.startsWith("data:")) {
+    const parts = audioUrl.split(",");
+    const base64 = parts[1] || "";
+    buffer = Buffer.from(base64, "base64");
+  } else {
+    const audioResp = await fetch(audioUrl);
+    if (!audioResp.ok) {
+      throw new Error(`Failed to fetch audio: ${audioResp.status}`);
+    }
+    const arrayBuffer = await audioResp.arrayBuffer();
+    buffer = Buffer.from(arrayBuffer);
+  }
 
   return {
     type: "mp3",

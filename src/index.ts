@@ -17,7 +17,7 @@ const clearOldCache = () => {
 };
 
 const server = Bun.serve({
-  port: 3000,
+  port: Bun.env.PORT || 3000,
   routes: {
     "/": {
       GET: () => Response.json({ status: "ok" }, { status: 200 }),
@@ -54,8 +54,14 @@ const server = Bun.serve({
 
           return Response.json({ audio_data, pcm_data }, { status: 200 });
         } catch (error) {
+          console.error("Error generating audio:", error);
           return Response.json(
-            { error: "Failed to generate audio" },
+            {
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "Failed to generate audio",
+            },
             { status: 500 },
           );
         }
